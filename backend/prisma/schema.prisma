@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TemperatureZone {
+  FROZEN
+  CHILLED
+}
+
+enum TruckStatus {
+  AVAILABLE
+  IN_TRANSIT
+  DELAYED
+  MAINTENANCE
+  COOLING_FAILURE
+}
+
+enum CargoType {
+  PHARMA
+  SEAFOOD
+  PERISHABLE
+}
+
+enum ShipmentStatus {
+  BOOKED
+  DISRUPTED
+  IN_RESCUE
+  DELIVERED
+  RELEASED
+}
+
+enum AllocationRole {
+  ORIGINAL
+  RESCUE
+}
+
+enum IdempotencyStatus {
+  PROCESSING
+  COMPLETED
+}
+
+enum DisruptionKind {
+  COOLING_FAILURE
+  TEMPERATURE_DEVIATION
+  TRUCK_BREAKDOWN
+  ROUTE_DISRUPTION
+  DELAYED_DELIVERY
+}
+
+enum DisruptionStatus {
+  OPEN
+  PLANS_READY
+  UNRESCUABLE
+  RESOLVED
+}
+
+enum RescuePlanStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+  SUPERSEDED
+  EXPIRED
+}
+
+model Hub {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now()) @map("created_at")
+
+  originTrucks       Truck[]    @relation("OriginHub")
+  destinationTrucks  Truck[]    @relation("DestinationHub")
+  shipmentOrigins    Shipment[] @relation("ShipmentOrigin")
+  shipmentDestinations Shipment[] @relation("ShipmentDestination")
+
+  @@map("hub")
+}
+
+model Truck {
+  id                 Int           @id @default(autoincrement())
+  code               String        @unique
+  registrationNumber String        @unique @map("registration_number")
+  locationLabel      String        @map("location_label")
+  status             TruckStatus   @default(AVAILABLE)
+  lat                Float
+  lng                Float
+  etaMinutes         Int           @map("eta_minutes")
+  reliability        Float         @default(0.85)
+  originHubId        Int           @map("origin_hub_id")
+  destinationHubId   Int           @map("destination_hub_id")
+  createdAt          DateTime      @default(now()) @map("created_at")
+
+  originHub      Hub            @relation("OriginHub", fields: [originHubId], references: [id])
+  destinationHub Hub            @relation("DestinationHub", fields: [destinationHubId], references: [id])
+  zoneCapacities ZoneCapacity[]
+  allocations    Allocation[]
+  disruptions    Disruption[]
+  rescueLegsFrom RescueLeg[]    @relation("LegFrom")
+  rescueLegsTo   RescueLeg[]    @relation("LegTo")
+
+  @@map("truck")
+}
+
+model ZoneCapacity {
+  truckId       Int             @map("truck_id")
+  zone          TemperatureZone
+  totalSlots    Int             @map("total_slots")
+  reservedSlots Int             @default(0) @map("reserved_slots")
+
+  truck Truck @relation(fields: [truckId], references: [id], onDelete: Cascade)
+
+  @@id([truckId, zone])
+  @@map("zone_capacity")
+}
+
+model Shipment {
+  id               Int             @id @default(autoincrement())
+  externalId       String          @unique @map("external_id")
+  zone             TemperatureZone
+  palletCount      Int             @map("pallet_count")
+  cargoType        CargoType       @map("cargo_type")
+  spoilageDeadline DateTime        @map("spoilage_deadline")
+  status           ShipmentStatus  @default(BOOKED)
+  originHubId      Int             @map("origin_hub_id")
+  destinationHubId Int             @map("destination_hub_id")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  originHub      Hub          @relation("ShipmentOrigin", fields: [originHubId], references: [id])
+  destinationHub Hub          @relation("ShipmentDestination", fields: [destinationHubId], references: [id])
+  allocations    Allocation[]
+  rescuePlans    RescuePlan[]
+
+  @@map("shipment")
+}
+
+model Allocation {
+  id          Int            @id @default(autoincrement())
+  shipmentId  Int            @map("shipment_id")
+  truckId     Int            @map("truck_id")
+  zone        TemperatureZone
+  palletCount Int            @map("pallet_count")
+  role        AllocationRole @default(ORIGINAL)
+  releasedAt  DateTime?      @map("released_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  shipment Shipment @relation(fields: [shipmentId], references: [id])
+  truck    Truck    @relation(fields: [truckId], references: [id])
+
+  @@map("allocation")
+}
+
+model IdempotencyRecord {
+  key          String            @id
+  requestHash  String            @map("request_hash")
+  status       IdempotencyStatus @default(PROCESSING)
+  httpStatus   Int?              @map("http_status")
+  responseBody Json?             @map("response_body")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  @@map("idempotency_record")
+}
+
+model Disruption {
+  id              Int              @id @default(autoincrement())
+  truckId         Int              @map("truck_id")
+  kind            DisruptionKind
+  idempotencyKey  String           @unique @map("idempotency_key")
+  status          DisruptionStatus @default(OPEN)
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  truck       Truck        @relation(fields: [truckId], references: [id])
+  rescuePlans RescuePlan[]
+
+  @@map("disruption")
+}
+
+model RescuePlan {
+  id           Int              @id @default(autoincrement())
+  disruptionId Int              @map("disruption_id")
+  shipmentId   Int              @map("shipment_id")
+  score        Float
+  rationale    String
+  version      Int              @default(1)
+  status       RescuePlanStatus @default(PROPOSED)
+  decidedBy    String?          @map("decided_by")
+  decidedAt    DateTime?        @map("decided_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  disruption Disruption  @relation(fields: [disruptionId], references: [id])
+  shipment   Shipment    @relation(fields: [shipmentId], references: [id])
+  legs       RescueLeg[]
+
+  @@map("rescue_plan")
+}
+
+model RescueLeg {
+  id           Int             @id @default(autoincrement())
+  rescuePlanId Int             @map("rescue_plan_id")
+  fromTruckId  Int             @map("from_truck_id")
+  toTruckId    Int             @map("to_truck_id")
+  zone         TemperatureZone
+  palletCount  Int             @map("pallet_count")
+  etaMinutes   Int             @map("eta_minutes")
+
+  rescuePlan RescuePlan @relation(fields: [rescuePlanId], references: [id], onDelete: Cascade)
+  fromTruck  Truck      @relation("LegFrom", fields: [fromTruckId], references: [id])
+  toTruck    Truck      @relation("LegTo", fields: [toTruckId], references: [id])
+
+  @@map("rescue_leg")
+}
+
+model AuditEvent {
+  id        Int      @id @default(autoincrement())
+  actor     String
+  action    String
+  entity    String
+  entityId  String   @map("entity_id")
+  payload   Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("audit_event")
+}
