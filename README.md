@@ -1,6 +1,23 @@
 # Cold-Chain Allocation Platform
 
-Operations console and API for assigning temperature-controlled cargo to fleet capacity, handling disruptions, and executing deterministic rescue plans. The stack is **NestJS**, **Next.js**, **Prisma**, **PostgreSQL**, and **Socket.IO**. There is no separate Redis layer—idempotency and locking use Postgres.
+```bash
+docker compose up --build
+```
+
+Requires [Docker](https://docs.docker.com/get-docker/) and Docker Compose.
+
+| Service | URL |
+|---------|-----|
+| Operations console | http://localhost:3000 |
+| API (prefix `/api`) | http://localhost:5000/api |
+| Health | http://localhost:5000/api/health |
+| Postgres | `localhost:5432` — `postgres` / `postgres` / `coldchain` |
+
+The backend container runs migrations and seeds demo data on startup.
+
+---
+
+Operations console and API for temperature-controlled cargo allocation, disruptions, and deterministic rescue planning. **NestJS**, **Next.js**, **Prisma**, **PostgreSQL**, and **Socket.IO** — idempotency and locking use Postgres only (no Redis).
 
 ## Features
 
@@ -18,22 +35,7 @@ Operations console and API for assigning temperature-controlled cargo to fleet c
 | `frontend/` | Next.js App Router dashboard |
 | `docker-compose.yml` | Postgres + API + web app |
 
-## Quick start (Docker)
-
-**Requirements:** Docker and Docker Compose.
-
-```bash
-docker compose up --build
-```
-
-| Service | URL |
-|---------|-----|
-| Operations console | http://localhost:3000 |
-| API (global prefix `/api`) | http://localhost:5000/api |
-| Health | http://localhost:5000/api/health |
-| Postgres | `localhost:5432` (user/password/db: `postgres` / `postgres` / `coldchain`) |
-
-On backend startup, the container runs `prisma migrate deploy` and seeds demo hubs, trucks, and sample shipments.
+## Docker configuration
 
 ### Frontend API URL in Docker
 
